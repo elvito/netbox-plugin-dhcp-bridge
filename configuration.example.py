@@ -1,0 +1,34 @@
+# Add this to NetBox's configuration.py and replace every value.
+# All addresses and names are placeholders.
+
+PLUGINS = [
+    "netbox_dhcp",
+    "netbox_dhcp_bridge",
+]
+
+PLUGINS_CONFIG = {
+    "netbox_dhcp_bridge": {
+        # Defaults for all servers. Each can be overridden per server.
+        "dry_run": True,
+        "max_deletes": 5,
+        "allow_empty": False,
+        "managed_marker": "Managed by NetBox DHCP Bridge",
+        "servers": {
+            # Name of the DHCP server object in NetBox
+            "dhcp1": {
+                "type": "technitium",  # adapter in development
+                "scopes": {
+                    # Prefix in NetBox -> scope name on the DHCP server
+                    "192.0.2.0/24": "lan",
+                },
+                "options": {
+                    # Passed to the adapter
+                    "url": "https://dhcp1.example.com:53443",
+                    # Read secrets from a file or an environment variable
+                    "token": {"file": "/etc/netbox/secrets/dhcp1-token"},
+                    # "token": {"env": "DHCP1_TOKEN"},
+                },
+            },
+        },
+    },
+}
