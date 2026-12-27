@@ -221,3 +221,25 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# Lokale NetBox-Konfiguration und Zugangsdaten
+configuration.py
+local_settings.py
+*.local.yml
+*.local.toml
+secrets/
+*.pem
+*.key
+
+# Datenbank-Dumps und Logs
+*.sql
+*.sql.gz
+*.sqlite3
+*.log
+
+# Editor und System
+.vscode/
+.idea/
+.DS_Store
+
+.env.*
+!.env.example
