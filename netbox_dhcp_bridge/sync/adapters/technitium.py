@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import builtins
+import warnings
 from ipaddress import IPv4Address
 from typing import Any
 from urllib.parse import urlsplit
 
 import requests
+from urllib3.exceptions import InsecureRequestWarning
 
 from ..errors import AdapterError, ConfigError, InvalidReservation
 from ..reservation import Reservation
@@ -95,17 +97,27 @@ class TechnitiumAdapter:
             result.append(reservation)
         return result
 
-    def _call(self, action: str, params: dict[str, str]) -> dict[str, Any]:
-        try:
-            response = requests.post(
-                f"{self._url}/api/dhcp/scopes/{action}",
-                # The header is for version 15 and later, the field for older ones.
-                headers={"Authorization": f"Bearer {self._token}"},
-                data={**params, "token": self._token},
+    def _post(self, url: str, **kwargs) -> requests.Response:
+        with warnings.catch_warnings():
+            if self._verify is False:
+                # Chosen in the settings, no need to repeat it on every request.
+                warnings.simplefilter("ignore", InsecureRequestWarning)
+            return requests.post(
+                url,
                 verify=self._verify,
                 timeout=self._timeout,
                 # A redirect from HTTP to HTTPS would drop the header.
                 allow_redirects=False,
+                **kwargs,
+            )
+
+    def _call(self, action: str, params: dict[str, str]) -> dict[str, Any]:
+        try:
+            response = self._post(
+                f"{self._url}/api/dhcp/scopes/{action}",
+                # The header is for version 15 and later, the field for older ones.
+                headers={"Authorization": f"Bearer {self._token}"},
+                data={**params, "token": self._token},
             )
         except (requests.RequestException, OSError) as exc:
             raise AdapterError(f"{action}: cannot reach {self._url}: {exc}") from exc

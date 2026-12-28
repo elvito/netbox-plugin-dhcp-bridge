@@ -1,6 +1,5 @@
 """Compare the reservations in NetBox with a DHCP server and apply changes."""
 
-import logging
 from collections.abc import Container, Iterable
 from dataclasses import dataclass, field, replace
 from ipaddress import IPv4Address, IPv4Network
@@ -8,8 +7,6 @@ from ipaddress import IPv4Address, IPv4Network
 from .adapters.base import DhcpAdapter
 from .errors import AdapterError, InvalidReservation, SafetyStop
 from .reservation import Reservation
-
-logger = logging.getLogger("netbox_dhcp_bridge")
 
 
 @dataclass(frozen=True)
@@ -143,8 +140,6 @@ def sync_scope(
         )
 
     result = Result(plan=plan, dry_run=dry_run)
-    for want, blocker in plan.conflicts:
-        logger.warning("%s: %s blocked by unmanaged %s", scope, want, blocker)
     if dry_run:
         return result
 
@@ -152,7 +147,6 @@ def sync_scope(
         try:
             _apply_group(adapter, scope, group)
         except AdapterError as exc:
-            logger.error("%s: %s", scope, exc)
             result.errors.append(str(exc))
         else:
             result.applied += group

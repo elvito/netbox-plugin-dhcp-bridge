@@ -1,6 +1,6 @@
 import pytest
 
-from netbox_dhcp_bridge.settings import parse_settings
+from netbox_dhcp_bridge.settings import Automation, parse_automation, parse_settings
 from netbox_dhcp_bridge.sync.errors import ConfigError
 
 
@@ -56,3 +56,13 @@ def test_missing_secret(monkeypatch):
 def test_mistakes_are_rejected(raw):
     with pytest.raises(ConfigError):
         parse_settings(raw)
+
+
+def test_automation():
+    assert parse_automation({}) == Automation(0, False)
+    assert parse_automation({"interval": 30, "sync_on_change": True}) == Automation(
+        30, True
+    )
+    for bad in ({"interval": -1}, {"interval": True}, {"sync_on_change": 1}):
+        with pytest.raises(ConfigError):
+            parse_automation(bad)

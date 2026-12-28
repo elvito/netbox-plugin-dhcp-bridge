@@ -13,6 +13,9 @@ PLUGINS_CONFIG = {
         "max_deletes": 5,
         "allow_empty": False,
         "managed_marker": "Managed by NetBox DHCP Bridge",
+        # Automatic sync, needs the netbox-rq service. Off by default.
+        "interval": 0,  # minutes, e.g. 30
+        "sync_on_change": False,
         "servers": {
             # Name of the DHCP server object in NetBox
             "dhcp1": {

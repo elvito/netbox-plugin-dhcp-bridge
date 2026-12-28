@@ -15,7 +15,8 @@ servers in sync.
 | Technitium DNS Server adapter  | Done    |
 | Reading reservations in NetBox | Done    |
 | Sync command                   | Done    |
-| Background jobs and UI         | Planned |
+| Automatic sync                 | Done    |
+| UI                             | Planned |
 
 ## How it works
 
@@ -39,6 +40,8 @@ Everything is set in NetBox's `configuration.py`. See
 | `max_deletes`    | `5`                             | Stop if one sync would delete more entries per scope |
 | `allow_empty`    | `False`                         | Allow removing the last managed entry in a scope     |
 | `managed_marker` | `Managed by NetBox DHCP Bridge` | Text that marks entries owned by the plugin          |
+| `interval`       | `0`                             | Minutes between automatic syncs, `0` for off         |
+| `sync_on_change` | `False`                         | Sync shortly after a change in NetBox                |
 | `servers`        | `{}`                            | DHCP servers, by their name in NetBox                |
 
 Each server has a `type`, its `scopes` and adapter-specific `options`. An option
@@ -62,6 +65,19 @@ The plugin reads the host reservations of `netbox-plugin-dhcp` that belong to a
 DHCP server directly or through its subnets. A reservation needs an IPv4 address
 and a hardware address. If one is missing, it is skipped and reported, and its
 entry on the DHCP server stays.
+
+If you removed many reservations on purpose, raise the limit for one run with
+`--max-deletes N`.
+
+### Automatic sync
+
+Set `interval` and `sync_on_change`, then restart `netbox` and `netbox-rq`. Runs
+appear under Operations > Jobs with their log. They follow the same rules as
+`--apply`: servers with `dry_run` on are only checked, and unmanaged entries are
+never adopted.
+
+Use both settings together. A change in NetBox starts a sync a few seconds later,
+and the interval catches changes that were missed.
 
 ### Existing reservations
 

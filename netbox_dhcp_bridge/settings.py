@@ -15,6 +15,16 @@ DEFAULTS = {
     "allow_empty": False,
     "managed_marker": "Managed by NetBox DHCP Bridge",
 }
+AUTOMATION_DEFAULTS = {
+    "interval": 0,
+    "sync_on_change": False,
+}
+
+
+@dataclass(frozen=True)
+class Automation:
+    interval: int = 0
+    sync_on_change: bool = False
 
 
 @dataclass(frozen=True)
@@ -35,12 +45,25 @@ class ServerSettings:
 
 
 def parse_settings(raw: Mapping[str, Any]) -> dict[str, ServerSettings]:
-    _reject_unknown("settings", raw, {*DEFAULTS, "servers"})
+    _reject_unknown("settings", raw, {*DEFAULTS, *AUTOMATION_DEFAULTS, "servers"})
     defaults = {**DEFAULTS, **{k: raw[k] for k in DEFAULTS if k in raw}}
     servers = raw.get("servers", {})
     if not isinstance(servers, Mapping):
         raise ConfigError("'servers' must be a dictionary")
     return {name: _parse_server(name, s, defaults) for name, s in servers.items()}
+
+
+def parse_automation(raw: Mapping[str, Any]) -> Automation:
+    values = {
+        **AUTOMATION_DEFAULTS,
+        **{k: raw[k] for k in AUTOMATION_DEFAULTS if k in raw},
+    }
+    interval = values["interval"]
+    if isinstance(interval, bool) or not isinstance(interval, int) or interval < 0:
+        raise ConfigError("'interval' must be a number of minutes, or 0 for off")
+    if not isinstance(values["sync_on_change"], bool):
+        raise ConfigError("'sync_on_change' must be True or False")
+    return Automation(**values)
 
 
 def _parse_server(name: str, raw: Any, defaults: dict) -> ServerSettings:

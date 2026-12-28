@@ -1,12 +1,20 @@
+from datetime import timedelta
 from io import StringIO
 from unittest.mock import patch
+from uuid import uuid4
 
+from core.choices import JobStatusChoices
+from core.exceptions import JobFailed
+from core.models import Job
 from dcim.models import MACAddress
 from django.core.management import CommandError, call_command
+from django.db.models.signals import post_delete, post_save, pre_delete
 from django.test import TestCase, override_settings
+from django.utils import timezone
 from ipam.models import IPAddress, Prefix
-from netbox_dhcp.models import DHCPServer, HostReservation, Subnet
+from netbox_dhcp.models import DHCPServer, HostReservation, SharedNetwork, Subnet
 
+from netbox_dhcp_bridge import automation, jobs
 from netbox_dhcp_bridge.settings import parse_settings
 from netbox_dhcp_bridge.source import load_reservations
 from netbox_dhcp_bridge.sync.adapters.memory import MemoryAdapter
@@ -14,16 +22,16 @@ from netbox_dhcp_bridge.sync.errors import BridgeError
 from netbox_dhcp_bridge.sync.reservation import Reservation
 
 
-def config(dry_run=False, name="dhcp1"):
+def config(dry_run=False, name="dhcp1", **extra):
     server = {"type": "memory", "scopes": {"192.0.2.0/24": "lan"}, "dry_run": dry_run}
-    return {"netbox_dhcp_bridge": {"servers": {name: server}}}
+    return {"netbox_dhcp_bridge": {"servers": {name: server}, **extra}}
 
 
 def res(ip, name="", managed=True):
     return Reservation(f"192.0.2.{ip}", f"02:00:00:00:00:{ip:02x}", name, managed)
 
 
-class SyncTest(TestCase):
+class Base(TestCase):
     def setUp(self):
         self.server = DHCPServer.objects.create(name="dhcp1")
         self.subnet = self.make_subnet("lan", "192.0.2.0/24", 1)
@@ -54,6 +62,8 @@ class SyncTest(TestCase):
         }
         return HostReservation.objects.create(**{**values, **kwargs})
 
+
+class SyncTest(Base):
     def sync(self, *args, settings=None):
         out = StringIO()
         with override_settings(PLUGINS_CONFIG=settings or config()):
@@ -99,6 +109,14 @@ class SyncTest(TestCase):
         self.sync("--apply")
         self.assertEqual(self.adapter.list("lan"), [res(1, "host1")])
 
+    def test_limit_for_one_run(self):
+        self.reserve(1)
+        self.adapter.scopes["lan"] = [res(i, f"host{i}") for i in range(1, 9)]
+        with self.assertRaises(CommandError):
+            self.sync("--apply")
+        self.sync("--apply", "--max-deletes", "7")
+        self.assertEqual(self.adapter.list("lan"), [res(1, "host1")])
+
     def test_reservation_at_server_level_and_other_subnets(self):
         self.reserve(1, subnet=None, dhcp_server=self.server)
         other = self.make_subnet("other", "198.51.100.0/24", 2)
@@ -123,3 +141,111 @@ class SyncTest(TestCase):
         DHCPServer.objects.update(status="inactive")
         with self.assertRaises(BridgeError):
             self.load()
+
+
+class JobTest(Base):
+    def run_job(self, settings=None, interval=None):
+        job = Job(name="test", interval=interval, job_id=uuid4())
+        job.save()
+        with override_settings(PLUGINS_CONFIG=settings or config()):
+            runner = jobs.SyncJob(job)
+            try:
+                runner.run()
+            finally:
+                runner.logger.handlers.clear()
+        return job
+
+    def test_job_applies_and_respects_dry_run(self):
+        self.reserve(1)
+        self.run_job(config(dry_run=True))
+        self.assertEqual(self.adapter.list("lan"), [])
+        self.run_job()
+        self.assertEqual(self.adapter.list("lan"), [res(1, "host1")])
+
+    def test_job_never_adopts_and_conflicts_do_not_fail_it(self):
+        self.reserve(1)
+        self.reserve(2)
+        self.adapter.scopes["lan"] = [res(1, "host1", False), res(2, "x", False)]
+        self.run_job()
+        self.assertFalse(any(r.managed for r in self.adapter.list("lan")))
+
+    def test_job_fails_on_safety_stop(self):
+        self.adapter.scopes["lan"] = [res(1, "host1")]
+        with self.assertRaises(JobFailed):
+            self.run_job()
+        self.assertEqual(len(self.adapter.list("lan")), 1)
+
+    def test_series_ends_when_interval_is_switched_off(self):
+        self.reserve(1)
+        self.assertIsNone(self.run_job(interval=30).interval)
+        self.assertEqual(self.adapter.list("lan"), [])
+        self.assertEqual(self.run_job(config(interval=30), interval=30).interval, 30)
+        self.assertEqual(len(self.adapter.list("lan")), 1)
+
+
+class ChangeTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.entry = self.reserve(1)
+        self.connect(automation.connect_signals)
+
+    def connect(self, connect):
+        connect()
+
+        def disconnect():
+            for signal in (post_save, post_delete, pre_delete):
+                for model in (
+                    DHCPServer,
+                    SharedNetwork,
+                    Subnet,
+                    HostReservation,
+                    IPAddress,
+                    MACAddress,
+                ):
+                    signal.disconnect(sender=model, dispatch_uid="dhcp_bridge")
+
+        self.addCleanup(disconnect)
+
+    def started(self, action):
+        jobs_before = self.waiting().count()
+        with self.captureOnCommitCallbacks(execute=True):
+            action()
+        return self.waiting().count() - jobs_before
+
+    def waiting(self):
+        return Job.objects.filter(name=jobs.ChangeSyncJob.name)
+
+    def test_one_job_for_many_changes(self):
+        def edit():
+            for name in ("a", "b", "c"):
+                self.entry.hostname = name
+                self.entry.save()
+
+        self.assertEqual(self.started(edit), 1)
+        self.assertEqual(self.started(edit), 0)
+        self.waiting().update(status=JobStatusChoices.STATUS_RUNNING)
+        self.assertEqual(self.started(edit), 1)
+
+    def test_lost_job_does_not_block(self):
+        self.assertEqual(self.started(self.entry.save), 1)
+        self.waiting().update(scheduled=timezone.now() - timedelta(hours=1))
+        self.assertEqual(self.started(self.entry.save), 1)
+
+    def test_only_addresses_in_use_matter(self):
+        def create():
+            IPAddress.objects.create(address="192.0.2.99/24")
+            MACAddress.objects.create(mac_address="02:00:00:00:00:99")
+
+        self.assertEqual(self.started(create), 0)
+        self.assertEqual(
+            self.started(IPAddress.objects.get(address="192.0.2.99/24").delete), 0
+        )
+        self.assertEqual(self.started(self.entry.ipv4_address.save), 1)
+
+    def test_deleting_the_mac_starts_a_job(self):
+        self.assertEqual(self.started(self.entry.hw_address.delete), 1)
+
+    def test_failure_to_start_does_not_break_the_edit(self):
+        with patch.object(jobs.ChangeSyncJob, "enqueue", side_effect=OSError("redis")):
+            with self.assertLogs("netbox_dhcp_bridge", "ERROR"):
+                self.assertEqual(self.started(self.entry.save), 0)

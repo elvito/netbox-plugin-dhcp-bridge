@@ -1,3 +1,6 @@
+import logging
+from dataclasses import replace
+
 from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 
@@ -16,6 +19,12 @@ class Command(BaseCommand):
             "--adopt",
             action="store_true",
             help="take over unmanaged entries that match NetBox exactly",
+        )
+        parser.add_argument(
+            "--max-deletes",
+            type=int,
+            metavar="N",
+            help="allow N deletions per scope in this run",
         )
 
     def handle(self, *args, **options):
@@ -42,48 +51,19 @@ class Command(BaseCommand):
             raise CommandError("finished with problems, see above")
 
     def _sync(self, server, options) -> bool:
+        if options["max_deletes"] is not None:
+            server = replace(server, max_deletes=options["max_deletes"])
         try:
-            source, scopes = sync_server(
-                server, apply=options["apply"], adopt=options["adopt"]
-            )
+            report = sync_server(server, apply=options["apply"], adopt=options["adopt"])
         except BridgeError as exc:
             self.stderr.write(self.style.ERROR(f"{server.name}: {exc}"))
             return False
-        for problem in source.problems:
-            self.stderr.write(self.style.WARNING(f"{server.name}: {problem}"))
-        ok = not source.problems
-        for scope, result in scopes:
-            if isinstance(result, BridgeError):
-                self.stderr.write(self.style.ERROR(f"{server.name}: {result}"))
-                ok = False
+        self.stdout.write(f"{server.name}:")
+        for level, text in report.lines(verbose=options["verbosity"] > 1):
+            if level >= logging.ERROR:
+                self.stderr.write(self.style.ERROR(text))
+            elif level >= logging.WARNING:
+                self.stderr.write(self.style.WARNING(text))
             else:
-                self._report(f"{server.name} / {scope}", result, options["verbosity"])
-                ok = ok and result.ok
-        return ok
-
-    def _report(self, label, result, verbosity) -> None:
-        plan = result.plan
-        mode = "dry run, nothing changed" if result.dry_run else "applied"
-        self.stdout.write(f"{label} ({mode})")
-        for change in plan.changes:
-            done = result.dry_run or change in result.applied
-            self.stdout.write(f"  {change}" + ("" if done else " [failed]"))
-        for want, blocker in plan.conflicts:
-            self.stdout.write(
-                self.style.WARNING(f"  conflict {want}, unmanaged entry: {blocker}")
-            )
-        for error in result.errors:
-            self.stdout.write(self.style.ERROR(f"  error {error}"))
-        for title, entries in (
-            ("adoptable with --adopt", plan.adoptable),
-            ("only on the DHCP server, not touched", plan.foreign),
-            ("kept, NetBox data incomplete", plan.kept),
-        ):
-            if entries:
-                self.stdout.write(f"  {len(entries)} {title}")
-                if verbosity > 1:
-                    for entry in sorted(entries, key=lambda r: r.ip):
-                        self.stdout.write(f"    {entry}")
-        self.stdout.write(
-            f"  {len(plan.changes)} changes, {plan.unchanged} already in sync"
-        )
+                self.stdout.write(text)
+        return report.ok

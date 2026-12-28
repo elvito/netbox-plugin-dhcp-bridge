@@ -1,4 +1,4 @@
-from .settings import DEFAULTS
+from .settings import AUTOMATION_DEFAULTS, DEFAULTS
 from .version import __version__
 
 try:
@@ -17,10 +17,13 @@ else:
         author = "elvito"
         base_url = "dhcp-bridge"
         min_version = "4.7.0"
-        default_settings = {**DEFAULTS, "servers": {}}
+        default_settings = {**DEFAULTS, **AUTOMATION_DEFAULTS, "servers": {}}
 
         def ready(self):
             super().ready()
             from . import checks  # noqa: F401
+            from .automation import set_up
+
+            set_up()
 
     config = DHCPBridgeConfig
