@@ -243,3 +243,4 @@ secrets/
 
 .env.*
 !.env.example
+!tests_netbox/configuration.py
