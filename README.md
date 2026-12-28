@@ -31,7 +31,7 @@ Take the address of the version you want from the
 [releases](https://github.com/elvito/netbox-plugin-dhcp-bridge/releases) and add it
 to `/opt/netbox/local_requirements.txt`, so it is kept when you upgrade NetBox:
 
-    https://github.com/elvito/netbox-plugin-dhcp-bridge/archive/refs/tags/v1.0.0rc1.zip
+    https://github.com/elvito/netbox-plugin-dhcp-bridge/archive/refs/tags/1.0.0rc1.zip
 
 Install it:
 
