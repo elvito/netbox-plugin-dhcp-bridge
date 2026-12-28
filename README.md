@@ -5,8 +5,7 @@ NetBox DHCP Bridge connects
 servers. You maintain host reservations in NetBox, and the plugin keeps the
 servers in sync.
 
-> This project is in early development. It can read a DHCP server, but does not
-> sync anything yet.
+> This project is in early development. Try it with a test scope first.
 > It is an independent project and is not affiliated with NetBox Labs, sys4 or
 > Technitium.
 
@@ -14,7 +13,8 @@ servers in sync.
 |--------------------------------|---------|
 | Sync engine and settings       | Done    |
 | Technitium DNS Server adapter  | Done    |
-| Reading reservations in NetBox | Planned |
+| Reading reservations in NetBox | Done    |
+| Sync command                   | Done    |
 | Background jobs and UI         | Planned |
 
 ## How it works
@@ -50,6 +50,31 @@ Check the settings and the connection. This only reads:
     python3 manage.py dhcp_bridge_check
     python3 manage.py dhcp_bridge_check -v 2    # list all, * = managed
 
+## Syncing
+
+    python3 manage.py dhcp_bridge_sync            # show what would change
+    python3 manage.py dhcp_bridge_sync --apply    # change it
+
+`--apply` also needs `"dry_run": False` in the settings. `-v 2` lists more
+details, `--server NAME` limits the run to one server.
+
+The plugin reads the host reservations of `netbox-plugin-dhcp` that belong to a
+DHCP server directly or through its subnets. A reservation needs an IPv4 address
+and a hardware address. If one is missing, it is skipped and reported, and its
+entry on the DHCP server stays.
+
+### Existing reservations
+
+Entries without the marker are never changed. If NetBox has exactly the same
+reservation, the entry can be taken over:
+
+    python3 manage.py dhcp_bridge_sync --adopt            # show
+    python3 manage.py dhcp_bridge_sync --adopt --apply    # take over
+
+This removes and adds each entry once to set the marker. An existing comment is
+replaced. If the entry differs from NetBox, it is reported as a conflict and you
+have to correct one side.
+
 ### Technitium DNS Server
 
 | Option    | Default  | Meaning                                                    |
@@ -62,6 +87,12 @@ Check the settings and the connection. This only reads:
 Create a separate user for the token. It needs the DhcpServer permission "View"
 to read and "Modify" to write. The comment of a reservation holds the marker, so
 notes added there are lost when the plugin updates the entry.
+
+If "DNS updates" is enabled for the scope, Technitium deletes the A and PTR
+records of a host when its reservation is removed and creates new ones when it
+is added. This also affects records written by other tools, and it happens with
+every update and adoption. Disable the option if NetBox provides your DNS
+records.
 
 Tested with version 15.6.2.
 
@@ -79,6 +110,14 @@ The sync engine runs without NetBox:
     pip install -e ".[dev]"
     pytest
     ruff check .
+
+The tests in `tests_netbox` need a NetBox installation with both plugins:
+
+    cd /opt/netbox/netbox
+    PYTHONPATH=/path/to/this/repository python3 manage.py test tests_netbox
+
+Set `TECHNITIUM_URL` to run `tests/test_technitium.py` against a real server.
+See the file for details.
 
 ## License
 

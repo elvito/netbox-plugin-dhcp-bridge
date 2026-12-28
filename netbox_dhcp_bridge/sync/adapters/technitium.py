@@ -65,8 +65,8 @@ class TechnitiumAdapter:
     def remove(self, scope: str, reservation: Reservation) -> None:
         # Technitium removes by MAC address alone. Make sure the entry is still
         # the expected one and was not edited by hand in the meantime.
-        current = [r for r in self.list(scope) if r.managed]
-        if reservation not in current:
+        wanted = (reservation, reservation.managed)
+        if wanted not in [(r, r.managed) for r in self.list(scope)]:
             raise AdapterError(f"{reservation} not found or changed on the server")
         self._call(
             "removeReservedLease",

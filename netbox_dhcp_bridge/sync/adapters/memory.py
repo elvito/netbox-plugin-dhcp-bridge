@@ -24,7 +24,9 @@ class MemoryAdapter:
         entries.append(reservation)
 
     def remove(self, scope: str, reservation: Reservation) -> None:
-        try:
-            self.scopes.get(scope, []).remove(reservation)
-        except ValueError as exc:
-            raise AdapterError(f"{reservation} not found") from exc
+        entries = self.scopes.get(scope, [])
+        for i, entry in enumerate(entries):
+            if entry == reservation and entry.managed == reservation.managed:
+                del entries[i]
+                return
+        raise AdapterError(f"{reservation} not found")

@@ -57,6 +57,53 @@ def test_unmanaged_entries_are_never_touched():
     assert adapter.list("lan") == foreign
 
 
+def test_matching_entries_are_only_adopted_on_request():
+    adapter = server(res(1, 1, "a", False), res(2, 2, "b", False), res(9, 9, "", False))
+    desired = [res(1, 1, "a"), res(2, 2, "other"), res(3, 3)]
+    result = run(adapter, *desired)
+    assert result.plan.adoptable == [res(1, 1, "a")]
+    assert [str(c).split()[0] for c in result.applied] == ["create"]
+    assert len(result.plan.conflicts) == 1 and len(result.plan.foreign) == 2
+
+    result = run(adapter, *desired, adopt=True)
+    assert [str(c).split()[0] for c in result.applied] == ["adopt"]
+    assert {r.ip.packed[3] for r in adapter.list("lan") if r.managed} == {1, 3}
+    assert run(adapter, *desired).plan.unchanged == 2
+
+
+def test_failed_adoption_keeps_the_entry():
+    class FailsOnce(MemoryAdapter):
+        fail = True
+
+        def add(self, scope, reservation):
+            if self.fail:
+                self.fail = False
+                raise AdapterError("rejected")
+            super().add(scope, reservation)
+
+    adapter = server(res(1, 1, "a", False), cls=FailsOnce)
+    assert "restored" in run(adapter, res(1, 1, "a"), adopt=True).errors[0]
+    assert adapter.list("lan") == [res(1, 1, "a")]
+
+
+def test_failed_removal_during_adoption_leaves_the_entry_alone():
+    class ReadOnly(MemoryAdapter):
+        def remove(self, scope, reservation):
+            raise AdapterError("access denied")
+
+    adapter = server(res(1, 1, "a", False), cls=ReadOnly)
+    assert "restored" in run(adapter, res(1, 1, "a"), adopt=True).errors[0]
+    assert [r.managed for r in adapter.list("lan")] == [False]
+
+
+def test_incomplete_source_data_does_not_delete():
+    adapter = server(res(1, 1), res(2, 2), res(3, 3))
+    keep = {res(1, 1).ip, res(2, 2).mac}
+    result = run(adapter, res(4, 4), keep=keep)
+    assert set(result.plan.kept) == {res(1, 1), res(2, 2)}
+    assert set(adapter.list("lan")) == {res(1, 1), res(2, 2), res(4, 4)}
+
+
 def test_address_swap_and_handover():
     adapter = server(res(1, 1), res(2, 2), res(3, 3))
     result = run(adapter, res(2, 1), res(1, 2), res(3, 4))

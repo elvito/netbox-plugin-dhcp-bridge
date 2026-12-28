@@ -22,4 +22,5 @@ class DhcpAdapter(Protocol):
         """Add a reservation. Must fail if the address or MAC is taken."""
 
     def remove(self, scope: str, reservation: Reservation) -> None:
-        """Remove a reservation."""
+        """Remove a reservation. Must fail if it differs from the server's entry,
+        including managed, because it was changed since it was read."""
