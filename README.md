@@ -5,14 +5,15 @@ NetBox DHCP Bridge connects
 servers. You maintain host reservations in NetBox, and the plugin keeps the
 servers in sync.
 
-> This project is in early development and cannot sync a real DHCP server yet.
+> This project is in early development. It can read a DHCP server, but does not
+> sync anything yet.
 > It is an independent project and is not affiliated with NetBox Labs, sys4 or
 > Technitium.
 
 | Component                      | Status  |
 |--------------------------------|---------|
 | Sync engine and settings       | Done    |
-| Technitium DNS Server adapter  | Planned |
+| Technitium DNS Server adapter  | Done    |
 | Reading reservations in NetBox | Planned |
 | Background jobs and UI         | Planned |
 
@@ -43,6 +44,26 @@ Everything is set in NetBox's `configuration.py`. See
 Each server has a `type`, its `scopes` and adapter-specific `options`. An option
 can be read from an environment variable with `{"env": "NAME"}` or from a file
 with `{"file": "/path"}`. Use this for tokens.
+
+Check the settings and the connection. This only reads:
+
+    python3 manage.py dhcp_bridge_check
+    python3 manage.py dhcp_bridge_check -v 2    # list all, * = managed
+
+### Technitium DNS Server
+
+| Option    | Default  | Meaning                                                    |
+|-----------|----------|------------------------------------------------------------|
+| `url`     | required | Address of the web console, e.g. `https://host:53443`      |
+| `token`   | required | API token                                                  |
+| `verify`  | `True`   | `True`, `False` or the path to a certificate or CA bundle  |
+| `timeout` | `10`     | Seconds to wait for an answer                              |
+
+Create a separate user for the token. It needs the DhcpServer permission "View"
+to read and "Modify" to write. The comment of a reservation holds the marker, so
+notes added there are lost when the plugin updates the entry.
+
+Tested with version 15.6.2.
 
 ## Writing an adapter
 

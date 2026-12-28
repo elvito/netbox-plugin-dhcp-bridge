@@ -16,7 +16,7 @@ PLUGINS_CONFIG = {
         "servers": {
             # Name of the DHCP server object in NetBox
             "dhcp1": {
-                "type": "technitium",  # adapter in development
+                "type": "technitium",
                 "scopes": {
                     # Prefix in NetBox -> scope name on the DHCP server
                     "192.0.2.0/24": "lan",
@@ -27,6 +27,9 @@ PLUGINS_CONFIG = {
                     # Read secrets from a file or an environment variable
                     "token": {"file": "/etc/netbox/secrets/dhcp1-token"},
                     # "token": {"env": "DHCP1_TOKEN"},
+                    # Self-signed certificate: path to the certificate, or
+                    # False to accept any (not recommended)
+                    # "verify": "/etc/netbox/dhcp1.pem",
                 },
             },
         },
