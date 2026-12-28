@@ -23,10 +23,6 @@ class Report:
     scopes: dict[str, Result | BridgeError] = field(default_factory=dict)
 
     @property
-    def failed(self) -> bool:
-        return any(isinstance(r, BridgeError) or r.errors for r in self.scopes.values())
-
-    @property
     def ok(self) -> bool:
         return not self.problems and all(
             isinstance(r, Result) and r.ok for r in self.scopes.values()

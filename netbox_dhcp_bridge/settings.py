@@ -18,13 +18,27 @@ DEFAULTS = {
 AUTOMATION_DEFAULTS = {
     "interval": 0,
     "sync_on_change": False,
+    "notify": None,
 }
+
+
+@dataclass(frozen=True)
+class Notify:
+    url: Any = field(repr=False)
+    headers: Mapping[str, Any] = field(repr=False, default_factory=dict)
+    verify: bool | str = True
+
+    def resolved(self) -> tuple[str, dict[str, str]]:
+        """Return URL and headers with {"env": ...} and {"file": ...} looked up."""
+        headers = {k: _resolve(f"notify.{k}", v) for k, v in self.headers.items()}
+        return _resolve("notify.url", self.url), headers
 
 
 @dataclass(frozen=True)
 class Automation:
     interval: int = 0
     sync_on_change: bool = False
+    notify: Notify | None = None
 
 
 @dataclass(frozen=True)
@@ -63,7 +77,21 @@ def parse_automation(raw: Mapping[str, Any]) -> Automation:
         raise ConfigError("'interval' must be a number of minutes, or 0 for off")
     if not isinstance(values["sync_on_change"], bool):
         raise ConfigError("'sync_on_change' must be True or False")
+    values["notify"] = _parse_notify(values["notify"])
     return Automation(**values)
+
+
+def _parse_notify(raw: Any) -> Notify | None:
+    if raw is None:
+        return None
+    if not isinstance(raw, Mapping):
+        raise ConfigError("'notify' must be a dictionary")
+    _reject_unknown("notify", raw, {"url", "headers", "verify"})
+    if not raw.get("url"):
+        raise ConfigError("notify: 'url' is required")
+    if not isinstance(raw.get("headers", {}), Mapping):
+        raise ConfigError("notify: 'headers' must be a dictionary")
+    return Notify(**raw)
 
 
 def _parse_server(name: str, raw: Any, defaults: dict) -> ServerSettings:

@@ -183,6 +183,49 @@ class JobTest(Base):
         self.assertEqual(len(self.adapter.list("lan")), 1)
 
 
+class NotifyTest(Base):
+    def setUp(self):
+        super().setUp()
+        self.sent = []
+        self.broken = False
+        patcher = patch("netbox_dhcp_bridge.jobs.send", side_effect=self.fake_send)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def fake_send(self, target, title, message, priority=5):
+        if self.broken:
+            raise BridgeError("unreachable")
+        self.sent.append(title)
+
+    def run_job(self):
+        job = Job(name=jobs.SyncJob.name, job_id=uuid4())
+        job.save()
+        with override_settings(PLUGINS_CONFIG=config(notify={"url": "https://x"})):
+            jobs.SyncJob.handle(job)
+        return Job.objects.get(pk=job.pk).status
+
+    def test_first_failure_and_recovery_only(self):
+        self.adapter.scopes["lan"] = [res(1, "host1")]  # NetBox is empty: stops
+        self.assertEqual([self.run_job() for _ in range(3)], ["failed"] * 3)
+        self.assertEqual(self.sent, ["DHCP sync failed"])
+        self.reserve(1)
+        self.assertEqual([self.run_job() for _ in range(2)], ["completed"] * 2)
+        self.assertEqual(self.sent, ["DHCP sync failed", "DHCP sync works again"])
+
+    def test_retries_if_the_message_was_not_sent(self):
+        self.adapter.scopes["lan"] = [res(1, "host1")]
+        self.broken = True
+        self.assertEqual(self.run_job(), "failed")
+        self.broken = False
+        self.run_job()
+        self.assertEqual(self.sent, ["DHCP sync failed"])
+
+    def test_unexpected_error_is_reported(self):
+        with patch.object(self.adapter, "list", side_effect=ZeroDivisionError("x")):
+            self.assertEqual(self.run_job(), "errored")
+        self.assertEqual(self.sent, ["DHCP sync failed"])
+
+
 class ChangeTest(Base):
     def setUp(self):
         super().setUp()

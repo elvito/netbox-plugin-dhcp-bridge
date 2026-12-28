@@ -63,6 +63,13 @@ def test_automation():
     assert parse_automation({"interval": 30, "sync_on_change": True}) == Automation(
         30, True
     )
-    for bad in ({"interval": -1}, {"interval": True}, {"sync_on_change": 1}):
+    for bad in (
+        {"interval": -1},
+        {"interval": True},
+        {"sync_on_change": 1},
+        {"notify": "https://example.com"},
+        {"notify": {"headers": {}}},
+        {"notify": {"url": "https://example.com", "typo": 1}},
+    ):
         with pytest.raises(ConfigError):
             parse_automation(bad)
