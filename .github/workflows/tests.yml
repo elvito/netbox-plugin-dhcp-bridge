@@ -19,3 +19,37 @@ jobs:
       - run: ruff check .
       - run: ruff format --check .
       - run: pytest
+
+  netbox:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: netbox
+          POSTGRES_PASSWORD: netbox
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: plugin
+      - uses: actions/checkout@v4
+        with:
+          repository: netbox-community/netbox
+          ref: v4.7.8
+          path: netbox
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r netbox/requirements.txt ./plugin
+      - run: cp plugin/tests_netbox/configuration.py netbox/netbox/netbox/
+      - run: python manage.py test tests_netbox
+        working-directory: netbox/netbox
+        env:
+          PYTHONPATH: ${{ github.workspace }}/plugin
