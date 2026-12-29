@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.0rc2
+
+- Adapters for Pi-hole 6 and for OPNsense (Dnsmasq and Kea). Both are untested on
+  real installations.
+- Adapters can implement `commit` and `close`
+
 ## 1.0.0rc1
 
 First release candidate.

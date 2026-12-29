@@ -11,13 +11,33 @@ transfers them within seconds.
 - Starts by itself after a change in NetBox and at a fixed interval
 - Only shows changes until you allow writing
 
-| DHCP server           | Status                    |
-|-----------------------|---------------------------|
-| Technitium DNS Server | Supported, tested: 15.6.2 |
+| DHCP server                                     | Type               | Status         |
+|-------------------------------------------------|--------------------|----------------|
+| [Technitium DNS Server](#technitium-dns-server) | `technitium`       | Tested: 15.6.2 |
+| [Pi-hole 6](#pi-hole)                           | `pihole`           | **Untested**   |
+| [OPNsense, Dnsmasq](#opnsense)                  | `opnsense-dnsmasq` | **Untested**   |
+| [OPNsense, Kea DHCPv4](#opnsense)               | `opnsense-kea`     | **Untested**   |
+
+**Untested** means that nobody has used the adapter on a real installation yet. Make a
+backup of the DHCP server first, look closely at the dry run and start with a single
+reservation. Please report in an
+[issue](https://github.com/elvito/netbox-plugin-dhcp-bridge/issues) whether it works
+for you, with the version of your server.
 
 This is a release candidate. It handles DHCPv4 host reservations. Subnets, pools
 and options are not transferred. The project is independent and not affiliated
-with NetBox Labs, sys4 or Technitium.
+with NetBox Labs, sys4 or the makers of the DHCP servers.
+
+## About this project
+
+The code, tests and documentation of this plugin were written by Claude, an AI model
+from Anthropic, on behalf of the maintainer. The Technitium adapter is in daily use at
+the maintainer's site. The adapters for Pi-hole and OPNsense are untested on real
+installations.
+
+**No liability:** You use this plugin at your own risk. It is provided without any
+warranty, and no liability is accepted for damage, data loss or outages. See the
+[license](LICENSE).
 
 ## Requirements
 
@@ -31,7 +51,7 @@ Take the address of the version you want from the
 [releases](https://github.com/elvito/netbox-plugin-dhcp-bridge/releases) and add it
 to `/opt/netbox/local_requirements.txt`, so it is kept when you upgrade NetBox:
 
-    https://github.com/elvito/netbox-plugin-dhcp-bridge/archive/refs/tags/1.0.0rc1.zip
+    https://github.com/elvito/netbox-plugin-dhcp-bridge/archive/refs/tags/1.0.0rc2.zip
 
 Install it:
 
@@ -51,7 +71,8 @@ The plugin has no database tables, so no migration is needed.
 ## First steps
 
 The commands below assume `cd /opt/netbox/netbox` and an active virtual
-environment.
+environment. The steps show Technitium. For other servers, see their section under
+[Settings](#settings).
 
 1. In Technitium, create a separate user and an API token. "View" on DhcpServer is
    enough for now, and new users usually have it.
@@ -140,6 +161,71 @@ of a host when its reservation is removed and creates new ones when it is added.
 also affects records written by other tools, and it happens with every update and
 takeover. Turn the option off if NetBox provides your DNS records.
 
+### Pi-hole
+
+**Untested on a real installation.** The adapter was only tried with Pi-hole's core
+component FTL 6.9.1 in a development environment. It needs Pi-hole 6.
+
+```python
+"type": "pihole",
+"scopes": {"192.0.2.0/24": "192.0.2.0/24"},  # Pi-hole has no scopes, repeat the prefix
+"options": {
+    "url": "https://pihole.example.com",
+    "password": {"file": "/etc/netbox/secrets/pihole-password"},
+},
+```
+
+| Option     | Default  | Meaning                                                   |
+|------------|----------|-----------------------------------------------------------|
+| `url`      | required | Address of the web interface, without `/admin`            |
+| `password` | empty    | Password or app password                                  |
+| `verify`   | `True`   | `True`, `False` or the path to a certificate or CA bundle |
+| `timeout`  | `10`     | Seconds to wait for an answer                             |
+
+With two-factor authentication you need an app password. An app password can only
+write if `webserver.api.app_sudo` is on in Pi-hole's settings.
+
+Pi-hole restarts its DNS and DHCP service after every change of reservations. The
+plugin therefore writes all changes of a scope at once, but expect a short DNS
+interruption with each sync that changes something.
+
+Reservations have no comment in Pi-hole. The plugin marks its entries with a dnsmasq
+tag made from `managed_marker`, for example `set:managed-by-netbox-dhcp-bridge`.
+Taking over or updating an entry drops additional settings in it, such as a lease time.
+
+### OPNsense
+
+**Untested on a real installation.** The adapters were written from OPNsense's source
+code and only tried with a simulated server. Use `opnsense-dnsmasq` or `opnsense-kea`,
+depending on which service hands out your addresses. ISC DHCP is not supported.
+
+```python
+"type": "opnsense-kea",
+"scopes": {"192.0.2.0/24": "192.0.2.0/24"},  # repeat the prefix
+"options": {
+    "url": "https://opnsense.example.com",
+    "key": {"file": "/etc/netbox/secrets/opnsense-key"},
+    "secret": {"file": "/etc/netbox/secrets/opnsense-secret"},
+},
+```
+
+| Option    | Default  | Meaning                                                   |
+|-----------|----------|-----------------------------------------------------------|
+| `url`     | required | Address of the web interface                              |
+| `key`     | required | API key                                                   |
+| `secret`  | required | API secret                                                |
+| `verify`  | `True`   | `True`, `False` or the path to a certificate or CA bundle |
+| `timeout` | `30`     | Seconds to wait for an answer                             |
+
+Create a separate user with an API key and only the privilege "Services: Dnsmasq
+DNS/DHCP: Settings" or "Services: DHCP: Kea(v4)". With Kea, the subnet must already
+exist in OPNsense.
+
+The description of an entry holds the marker. Taking over or updating an entry drops
+its other settings, such as aliases, tags or a lease time. Changes are saved one by one
+and applied together at the end. If applying fails, the plugin reports it once and you
+have to press Apply in OPNsense.
+
 ## Automatic sync
 
 ```python
@@ -178,7 +264,8 @@ Conflicts and incomplete reservations are only written to the job log.
 ## Writing an adapter
 
 An adapter connects one type of DHCP server. Implement `list`, `add` and `remove` as
-described in [base.py](netbox_dhcp_bridge/sync/adapters/base.py).
+described in [base.py](netbox_dhcp_bridge/sync/adapters/base.py), and `commit` if the
+server has to activate changes.
 [memory.py](netbox_dhcp_bridge/sync/adapters/memory.py) is a minimal example. Comparing,
 limits and rollback are handled by the plugin. Adapters can live in their own package
 and are found through the `netbox_dhcp_bridge.adapters` entry point group.
@@ -196,7 +283,8 @@ The tests in `tests_netbox` need NetBox with both plugins installed:
     cd /opt/netbox/netbox
     PYTHONPATH=/path/to/this/repository python3 manage.py test tests_netbox
 
-`tests/test_technitium.py` can also run against a real server. The file explains how.
+`tests/test_technitium.py` and `tests/test_pihole.py` can also run against a real
+server. The files explain how.
 
 ## License
 

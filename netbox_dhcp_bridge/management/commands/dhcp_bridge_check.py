@@ -25,7 +25,11 @@ class Command(BaseCommand):
                     adapter = create_adapter(
                         server.type, server.resolved_options(), server.managed_marker
                     )
-                    found = adapter.list(scope)
+                    try:
+                        found = adapter.list(scope)
+                    finally:
+                        if close := getattr(adapter, "close", None):
+                            close()
                 except BridgeError as exc:
                     self.stderr.write(self.style.ERROR(f"{label}: {exc}"))
                     failed = True

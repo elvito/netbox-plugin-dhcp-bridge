@@ -13,6 +13,10 @@ class DhcpAdapter(Protocol):
     They convert formats, set Reservation.managed when reading, store the marker
     when writing, and raise AdapterError on failure. Comparing, safety limits
     and rollback are handled by the engine.
+
+    Two more methods are optional: commit(scope) is called once after all changes
+    of a scope, for servers that have to be told to activate them. close() is
+    called at the end, to log out for example.
     """
 
     def list(self, scope: str) -> builtins.list[Reservation]:

@@ -126,7 +126,26 @@ def sync_scope(
 
     Raises InvalidReservation or SafetyStop before anything is changed.
     """
-    desired = list(desired)
+    try:
+        return _sync_scope(
+            adapter,
+            scope,
+            network,
+            list(desired),
+            dry_run=dry_run,
+            max_deletes=max_deletes,
+            allow_empty=allow_empty,
+            adopt=adopt,
+            keep=keep,
+        )
+    finally:
+        if close := getattr(adapter, "close", None):
+            close()
+
+
+def _sync_scope(
+    adapter, scope, network, desired, *, dry_run, max_deletes, allow_empty, adopt, keep
+) -> Result:
     plan = build_plan(desired, adapter.list(scope), network, adopt=adopt, keep=keep)
 
     if plan.managed and not desired and not allow_empty:
@@ -151,6 +170,14 @@ def sync_scope(
         else:
             result.applied += group
 
+    commit = getattr(adapter, "commit", None)
+    if plan.changes and commit:
+        try:
+            commit(scope)
+        except Exception as exc:
+            result.errors.append(str(exc))
+            result.applied.clear()
+            return result
     if result.applied:
         _verify(adapter, scope, result)
     return result

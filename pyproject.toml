@@ -17,7 +17,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Topic :: System :: Networking",
 ]
-keywords = ["netbox", "netbox-plugin", "dhcp", "technitium"]
+keywords = ["netbox", "netbox-plugin", "dhcp", "technitium", "opnsense", "pihole"]
 dynamic = ["version"]
 dependencies = ["netbox-plugin-dhcp>=0.2.0,<0.3", "requests"]
 
@@ -31,6 +31,9 @@ Changelog = "https://github.com/elvito/netbox-plugin-dhcp-bridge/blob/main/CHANG
 # Third-party packages can register further adapters in this entry point group.
 [project.entry-points."netbox_dhcp_bridge.adapters"]
 memory = "netbox_dhcp_bridge.sync.adapters.memory:MemoryAdapter"
+opnsense-dnsmasq = "netbox_dhcp_bridge.sync.adapters.opnsense:OPNsenseDnsmasqAdapter"
+opnsense-kea = "netbox_dhcp_bridge.sync.adapters.opnsense:OPNsenseKeaAdapter"
+pihole = "netbox_dhcp_bridge.sync.adapters.pihole:PiholeAdapter"
 technitium = "netbox_dhcp_bridge.sync.adapters.technitium:TechnitiumAdapter"
 
 [tool.setuptools.dynamic]

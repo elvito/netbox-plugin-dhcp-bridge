@@ -24,6 +24,8 @@ PLUGINS_CONFIG = {
         "servers": {
             # Name of the DHCP server object in NetBox
             "dhcp1": {
+                # technitium, pihole, opnsense-dnsmasq or opnsense-kea.
+                # The README lists the options of each type.
                 "type": "technitium",
                 "scopes": {
                     # Prefix in NetBox -> scope name on the DHCP server
