@@ -12,6 +12,8 @@ from django.db.models.signals import post_delete, post_save, pre_delete
 from django.test import TestCase, override_settings
 from django.utils import timezone
 from ipam.models import IPAddress, Prefix
+from netbox.jobs import system_job
+from netbox.registry import registry
 from netbox_dhcp.models import DHCPServer, HostReservation, SharedNetwork, Subnet
 
 from netbox_dhcp_bridge import automation, jobs
@@ -181,6 +183,68 @@ class JobTest(Base):
         self.assertEqual(self.adapter.list("lan"), [])
         self.assertEqual(self.run_job(config(interval=30), interval=30).interval, 30)
         self.assertEqual(len(self.adapter.list("lan")), 1)
+
+
+class LostRunTest(Base):
+    """A run whose process died stays marked as running."""
+
+    def setUp(self):
+        super().setUp()
+        patcher = override_settings(PLUGINS_CONFIG=config(interval=30))
+        patcher.enable()
+        self.addCleanup(patcher.disable)
+        registered = patch.dict(registry["system_jobs"])
+        registered.start()
+        self.addCleanup(registered.stop)
+        system_job(interval=30)(jobs.SyncJob)
+
+    def running(self, minutes):
+        return Job.objects.create(
+            name=jobs.SyncJob.name,
+            job_id=uuid4(),
+            interval=30,
+            status=JobStatusChoices.STATUS_RUNNING,
+            started=timezone.now() - timedelta(minutes=minutes),
+        )
+
+    def other_job_ends(self, name="Something else"):
+        automation._check_schedule(Job(name=name, job_id=uuid4()))
+
+    def new(self, old):
+        return Job.objects.filter(name=jobs.SyncJob.name).exclude(pk=old.pk)
+
+    def test_dead_run_is_replaced_once(self):
+        old = self.running(minutes=31)
+        self.other_job_ends()
+        self.other_job_ends()
+        old.refresh_from_db()
+        self.assertEqual(old.status, JobStatusChoices.STATUS_FAILED)
+        self.assertIn("died", old.error)
+        self.assertEqual(self.new(old).get().interval, 30)
+
+    def test_worker_start(self):
+        old = self.running(minutes=31)
+        jobs.SyncJob.enqueue_once(interval=30)
+        self.assertEqual(self.new(old).count(), 1)
+
+    def test_active_run_is_left_alone(self):
+        old = self.running(minutes=5)
+        self.other_job_ends()
+        old.refresh_from_db()
+        self.assertEqual(old.status, JobStatusChoices.STATUS_RUNNING)
+        self.assertFalse(self.new(old).exists())
+
+    def test_own_end_and_switched_off_interval(self):
+        old = self.running(minutes=31)
+        self.other_job_ends(jobs.SyncJob.name)
+        with override_settings(PLUGINS_CONFIG=config(interval=0)):
+            self.other_job_ends()
+        self.assertFalse(self.new(old).exists())
+
+    def test_errors_do_not_reach_the_other_job(self):
+        with patch.object(jobs.SyncJob, "enqueue_once", side_effect=OSError("redis")):
+            with self.assertLogs("netbox_dhcp_bridge", "ERROR"):
+                self.other_job_ends()
 
 
 class NotifyTest(Base):

@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from core.choices import JobStatusChoices
 from core.models import Job
+from core.signals import job_end
 from dcim.models import MACAddress
 from django.conf import settings
 from django.db import transaction
@@ -33,8 +34,27 @@ def set_up() -> None:
         return  # Reported by the system check.
     if automation.interval:
         system_job(interval=automation.interval)(SyncJob)
+        job_end.connect(_check_schedule, dispatch_uid="dhcp_bridge")
     if automation.sync_on_change:
         connect_signals()
+
+
+def _check_schedule(sender, **kwargs) -> None:
+    """Revive the schedule if a run died. NetBox itself only does so on a restart.
+
+    Any other job serves as the trigger. NetBox has one that runs every few minutes.
+    """
+    if sender.name == SyncJob.name:
+        return
+    try:
+        interval = parse_automation(
+            settings.PLUGINS_CONFIG["netbox_dhcp_bridge"]
+        ).interval
+        if interval:
+            SyncJob.enqueue_once(interval=interval)
+    except Exception:
+        # Must not affect the job that just ended.
+        logger.exception("Could not check the schedule")
 
 
 def connect_signals() -> None:

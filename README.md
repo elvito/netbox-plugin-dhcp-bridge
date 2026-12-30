@@ -44,6 +44,8 @@ warranty, and no liability is accepted for damage, data loss or outages. See the
 - NetBox 4.7
 - netbox-plugin-dhcp 0.2
 - The `netbox-rq` service for automatic syncs
+- Enough memory: 4 GB for NetBox with its database on one machine. With 2 GB, a
+  background job can bring the whole server to a standstill.
 
 ## Installation
 
@@ -51,7 +53,7 @@ Take the address of the version you want from the
 [releases](https://github.com/elvito/netbox-plugin-dhcp-bridge/releases) and add it
 to `/opt/netbox/local_requirements.txt`, so it is kept when you upgrade NetBox:
 
-    https://github.com/elvito/netbox-plugin-dhcp-bridge/archive/refs/tags/1.0.0rc2.zip
+    https://github.com/elvito/netbox-plugin-dhcp-bridge/archive/refs/tags/1.0.0rc3.zip
 
 Install it:
 
@@ -258,6 +260,8 @@ Conflicts and incomplete reservations are only written to the job log.
   `dhcp_bridge_sync --apply --max-deletes N` once.
 - **Incomplete reservations:** Without an IPv4 or hardware address, a reservation is
   skipped and reported. Its entry on the DHCP server stays.
+- **A sync that dies while running,** for example without free memory, is marked as
+  failed after 30 minutes, and the automatic sync continues.
 - **One failing scope** does not stop the others.
 - **If NetBox is down,** the DHCP server keeps working with its last state.
 

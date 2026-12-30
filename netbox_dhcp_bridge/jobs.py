@@ -1,9 +1,11 @@
 import logging
+from datetime import timedelta
 
 from core.choices import JobStatusChoices
 from core.exceptions import JobFailed
 from core.models import Job
 from django.conf import settings
+from django.utils import timezone
 from netbox.jobs import JobRunner
 
 from .notify import send
@@ -11,12 +13,33 @@ from .runner import sync_server
 from .settings import parse_automation, parse_settings
 from .sync.errors import BridgeError
 
+logger = logging.getLogger("netbox_dhcp_bridge")
+
+# NetBox stops a job after RQ_DEFAULT_TIMEOUT, five minutes by default. If one is
+# still marked as running after this time, its process has died.
+LOST_RUN = timedelta(minutes=30)
+
 
 class SyncJob(JobRunner):
     """Sync all servers. Scheduled with the interval from the settings."""
 
     class Meta:
         name = "DHCP Bridge sync"
+
+    @classmethod
+    def enqueue_once(cls, *args, **kwargs):
+        """NetBox schedules no new run while a dead one is marked as running."""
+        now = timezone.now()
+        lost = cls.get_jobs().filter(
+            status=JobStatusChoices.STATUS_RUNNING, started__lt=now - LOST_RUN
+        )
+        if lost.update(
+            status=JobStatusChoices.STATUS_FAILED,
+            completed=now,
+            error="The process of this job died",
+        ):
+            logger.warning("Found a sync that died while running, scheduling a new one")
+        return super().enqueue_once(*args, **kwargs)
 
     def run(self, *args, **kwargs):
         config = settings.PLUGINS_CONFIG["netbox_dhcp_bridge"]
